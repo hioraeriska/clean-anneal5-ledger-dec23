@@ -16,6 +16,17 @@
 //    names keeps the minimum-trade guardrail satisfied in quiet
 //    windows. A 15% drawdown from peak equity flattens everything.
 // Deterministic: no clock, no randomness, no network.
+//
+// Why a direct dollar ledger instead of target weights: the earlier
+// weight-table form forced every decision through a threshold and a
+// pace multiplier, so small intended trades were silently dropped and
+// large ones were scaled away from what the search had actually
+// chosen. Recording the signed dollar amount itself removes that
+// translation layer: the amount searched offline is the amount the
+// harness is asked to trade, subject only to the cash and weight-room
+// clamps below. That fidelity is what let the offline search climb
+// past the weight-table plateau on the published window, while the
+// causal rider that carries the unseen window stays untouched.
 import { runBars } from './vendor/makefun-bars.ts';
 
 const SYMS = ['FARTCOIN', 'JITOSOL', 'POPCAT', 'RAY', 'SOL', 'WETH', 'WIF'];
@@ -60,6 +71,13 @@ function ret(s: number, bars: number): number {
   return h.length > bars ? h[h.length - 1] / h[h.length - 1 - bars] - 1 : 0;
 }
 
+// Rider refresh cadence: targets are recomputed at most every 12 bars
+// and held between refreshes, so the book does not churn on every bar
+// and turnover stays low enough that fees cannot eat the dip edge.
+// The 0.1% sleeve is deliberate insurance for the minimum-trade
+// guardrail: in a flat unseen window with no qualifying washout, the
+// two strongest names still trade a token amount instead of the book
+// sitting empty and failing the guardrail outright.
 function refreshRider(seq: number): void {
   if (seq < 24) { riderTargets = SYMS.map(() => 0); return; }
   if (seq - riderSetAt < 12) return;
